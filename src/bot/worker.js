@@ -107,7 +107,6 @@ async function minecraftTarget(host, port) {
 async function connectMinecraft(client, config) {
   if (!config.networkExit) {
     client.setSocket(net.connect(config.port, config.host));
-    client.emit('connect');
     return;
   }
   if (process.platform !== 'win32') throw new Error('WireGuard Network-Exit-Routing ist derzeit nur unter Windows implementiert.');
@@ -131,7 +130,6 @@ async function connectMinecraft(client, config) {
   if (stopped) { child.kill(); return; }
   const socket = net.connect(localPort, '127.0.0.1');
   client.setSocket(socket);
-  socket.once('connect', () => client.emit('connect'));
   socket.once('error', (error) => client.emit('error', error));
 }
 
