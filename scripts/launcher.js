@@ -132,13 +132,16 @@ async function start() {
   const ownerSetupKey = process.env.HUGO_OWNER_SETUP_KEY || crypto.randomBytes(32).toString('base64url');
   fs.writeFileSync(ownerSetupKeyFile, ownerSetupKey, { encoding: 'utf8', mode: 0o600 });
   try { fs.chmodSync(ownerSetupKeyFile, 0o600); } catch {}
+  const serverLogPath = path.join(dataDir, 'server.log');
+  const serverLogFd = fs.openSync(serverLogPath, 'a');
   const child = spawn(nodeRuntime(), ['src/server/index.js'], {
     cwd: root,
     detached: true,
     windowsHide: true,
-    stdio: 'ignore',
+    stdio: ['ignore', serverLogFd, serverLogFd],
     env: { ...process.env, NODE_ENV: 'production', HUGO_LAUNCHER_KEY: key, HUGO_OWNER_SETUP_KEY: ownerSetupKey }
   });
+  fs.closeSync(serverLogFd);
   child.unref();
   fs.writeFileSync(pidFile, JSON.stringify({ pid: child.pid, startedAt: new Date().toISOString() }), { encoding: 'utf8', mode: 0o600 });
   try {
@@ -152,6 +155,7 @@ async function start() {
   else try { fs.unlinkSync(ownerSetupKeyFile); } catch {}
   console.log(`HugoSMP Bot Launcher ist bereit: ${dashboardUrl}`);
   console.log(`Anwendungsdaten: ${dataDir}`);
+  console.log(`Serverprotokoll: ${serverLogPath}`);
   openDashboard();
 }
 
