@@ -238,11 +238,22 @@ export const networkManager = {
     return {interfaceIndex:adapter.interfaceIndex,interfaceAlias:adapter.name,profileId:row.id,profileName:row.name};
   },
   async networkExitConfig(id){
-    const profile=db.prepare('SELECT id,name,protocol,status FROM network_profiles WHERE id=?').get(id);
+    const profile=db.prepare('SELECT id,name,protocol,status,interface_alias FROM network_profiles WHERE id=?').get(id);
     if(!profile)throw new Error('Zugewiesener Network Exit fehlt. Bot wurde nicht über die Standardroute gestartet.');
     if(profile.protocol!=='wireguard')throw new Error('Network Exits unterstützen derzeit nur WireGuard-Profile.');
     if(profile.status!=='connected')throw new Error(`Network Exit „${profile.name}“ ist nicht verbunden. Bot wurde nicht über die Standardroute gestartet.`);
-    try{return await this.routingConfig(id);}catch(error){throw new Error(`Network Exit „${profile.name}“ ist nicht verfügbar. Bot wurde nicht über die Standardroute gestartet. (${error.message})`);}
+    try{return await this.routingConfig(id);}catch(error){
+      try{
+        // WireGuard may report the service as running a moment before Windows
+        // exposes its adapter after launcher startup. Wait briefly for that
+        // exact adapter, then re-check the route before starting any bot.
+        await this.waitForAdapter(profile,new Set(),15000);
+        return await this.routingConfig(id);
+      }catch(retryError){
+        const detail=retryError?.message||error.message;
+        throw new Error(`Network Exit „${profile.name}“ ist nicht verfügbar. Bot wurde nicht über die Standardroute gestartet. (${detail})`);
+      }
+    }
   },
   async waitForAdapter(profile,previousNames,timeoutMs=60000){
     const adapterPattern=profile.protocol==='openvpn'?/openvpn|tap|dco/i:/wireguard|wintun/i;

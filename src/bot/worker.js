@@ -177,6 +177,23 @@ async function start(config) {
       hideErrors: true,
       logErrors: false
     });
+    // Minecraft 1.21.11 marks registry entry NBT values optional. The current
+    // prismarine-registry decoder simplifies every entry unconditionally, so
+    // an entry without `value` can throw and strand the login in configuration.
+    const registry = bot.registry;
+    if (registry && typeof registry.loadDimensionCodec === 'function') {
+      const loadDimensionCodec = registry.loadDimensionCodec.bind(registry);
+      registry.loadDimensionCodec = (codec) => {
+        if (!Array.isArray(codec?.entries)) return loadDimensionCodec(codec);
+        const entries = codec.entries.filter((entry) => entry && entry.value != null);
+        const skipped = codec.entries.length - entries.length;
+        if (skipped > 0) {
+          log('warn', `Minecraft-Registry: ${skipped} optionale Einträge ohne NBT-Wert übersprungen.`);
+          return loadDimensionCodec({ ...codec, entries });
+        }
+        return loadDimensionCodec(codec);
+      };
+    }
     bot.on('error', (error) => {
       if (!stopped) {
         log('error', friendlyError(error));

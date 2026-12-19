@@ -25,5 +25,7 @@ export function friendlyError(error) {
     return 'Serveradresse nicht erreichbar. Prüfe Adresse und Port in den Einstellungen.';
   }
   if (message.includes('socket hang up') || message.includes('socketclosed')) return 'Die Verbindung zum Server wurde beendet.';
-  return 'Verbindung fehlgeschlagen. Weitere Details stehen im individuellen Bot-Log.';
+  const detail = sanitizeLogMessage(error?.message || error);
+  const code = /^[A-Z0-9_]{2,40}$/.test(String(error?.code || '')) ? ` (${error.code})` : '';
+  return detail ? `Technischer Verbindungsfehler${code}: ${detail}` : 'Verbindung fehlgeschlagen. Ursache nicht verfügbar.';
 }
