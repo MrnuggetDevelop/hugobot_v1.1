@@ -4,17 +4,25 @@ Multi-Account-Dashboard und zentraler Mineflayer-Host für Minecraft Java 1.21.1
 
 ## Windows starten
 
-Für Windows 11 x64 auf einem anderen PC nimm das Windows-ZIP oder den per-user Installer aus einem GitHub Release. Das ZIP enthält Node.js, die Produktionsabhängigkeiten und das fertige Dashboard; es muss vollständig entpackt werden. Starte danach `Start.bat`. Node.js oder npm müssen auf diesem PC nicht separat installiert sein. `Restart.bat` und `Stop.bat` verwenden dieselbe mitgelieferte Laufzeit.
+### Fertiges Windows-Release
+
+Für den normalen Betrieb auf einem anderen Windows-PC nimm das Windows-ZIP oder den per-user Installer aus einem GitHub Release. Das ZIP enthält Node.js, die Produktionsabhängigkeiten und das fertige Dashboard; es muss vollständig entpackt werden. Starte danach `Start.bat`. Node.js oder npm müssen auf diesem PC nicht separat installiert sein. `Restart.bat` und `Stop.bat` verwenden dieselbe mitgelieferte Laufzeit.
+
+### Start aus einem GitHub-Quellcode-Klon
+
+Für die Quellcode-Version braucht Windows Node.js 22.13 oder neuer samt npm. Öffne den Projektordner und starte `CheckAndStart.bat`. Das Skript prüft Node.js, npm, Python und die Visual Studio C++ Build Tools und ruft danach `Start.bat` auf. Python und C++ Build Tools werden benötigt, wenn npm ein natives Paket wie `better-sqlite3` lokal kompilieren muss. Bei fehlenden Voraussetzungen zeigt der Prüfer eine Meldung an.
+
+Du kannst auch `Start.bat` direkt ausführen. Es installiert fehlende npm-Abhängigkeiten und baut das Dashboard. Für Entwicklungsarbeit gibt es zusätzlich `npm run dev`.
+
+`Launcher.bat` ist der gemeinsame Befehlsstarter hinter den drei Bedien-Dateien: `Start.bat` ruft `Launcher.bat start`, `Stop.bat` ruft `Launcher.bat stop` und `Restart.bat` ruft `Launcher.bat restart` auf. Du musst `Launcher.bat` normalerweise nicht selbst öffnen.
+
+Nach erfolgreichem Start öffnet sich das Dashboard unter `http://127.0.0.1:3000`. Falls der Browser stattdessen eine Suche zeigt, gib diese vollständige Adresse direkt in die Adressleiste ein. Der Launcher prüft die Backend-Bereitschaft, bevor er den Browser öffnet.
 
 Das ZIP und der Installer enthalten keine WireGuard-Installation oder VPN-Profile. Wenn ein PC WireGuard-Tunnel verwenden soll, installiere WireGuard dort separat von der [offiziellen WireGuard-Downloadseite](https://www.wireguard.com/install/) und importiere die jeweilige `.conf`-Datei im Network Manager. Tunnelprofile und Microsoft-Token-Caches sind lokal und werden nicht zwischen Geräten kopiert. Melde Microsoft-Accounts auf jedem Gerät erneut an.
 
-Für die Quellcode-Version muss Node.js 22.13 oder neuer samt npm installiert sein. Danach im Projektordner:
+### VPN-Notfall-Stopp
 
-```bat
-Start.bat
-```
-
-Der Launcher prüft Node-Version und Abhängigkeiten, baut bei der Quellcode-Version das Produktionsfrontend, wartet auf `/api/health/ready` und öffnet anschließend das Dashboard. Im vollständigen Windows-Release führt der Start keine npm- oder Download-Installation aus. Ist ein Release-ZIP unvollständig entpackt, zeigt `Start.bat` einen passenden Hinweis. `npm run dev` bleibt für Entwicklungsarbeit verfügbar.
+`EmergencyStopVPN.bat` startet den Notfall-Stopp für Windows-VPN-Verbindungen. Windows fragt nach Administratorrechten. Das Skript trennt erkannte WireGuard-, OpenVPN- und Windows-RAS-VPN-Verbindungen. Es deaktiviert keine WLAN- oder Ethernet-Adapter. Verwende es, wenn eine VPN-Verbindung den Internetzugang unterbricht; alle getrennten VPN-Tunnel müssen anschließend bei Bedarf neu verbunden werden.
 
 Für den normalen Betrieb werden Windows-Installer und portable Builds unter **GitHub Releases** erzeugt, sobald ein `v*`-Tag gepusht wird. Der Windows-Installer bringt eine geprüfte Node.js-Laufzeit mit. Die Installation erfolgt pro Windows-Benutzer und löscht bei einer Aktualisierung oder Deinstallation keine Accounts, Tokens oder Datenbank aus `%LOCALAPPDATA%`.
 
