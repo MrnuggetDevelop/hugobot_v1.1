@@ -4,13 +4,17 @@ Multi-Account-Dashboard und zentraler Mineflayer-Host für Minecraft Java 1.21.1
 
 ## Windows starten
 
-Für die Quellcode-Version muss Node.js 22.13 oder neuer installiert sein. Danach im Projektordner:
+Für Windows 11 x64 auf einem anderen PC nimm das Windows-ZIP oder den per-user Installer aus einem GitHub Release. Das ZIP enthält Node.js, die Produktionsabhängigkeiten und das fertige Dashboard; es muss vollständig entpackt werden. Starte danach `Start.bat`. Node.js oder npm müssen auf diesem PC nicht separat installiert sein. `Restart.bat` und `Stop.bat` verwenden dieselbe mitgelieferte Laufzeit.
+
+Das ZIP und der Installer enthalten keine WireGuard-Installation oder VPN-Profile. Wenn ein PC WireGuard-Tunnel verwenden soll, installiere WireGuard dort separat von der [offiziellen WireGuard-Downloadseite](https://www.wireguard.com/install/) und importiere die jeweilige `.conf`-Datei im Network Manager. Tunnelprofile und Microsoft-Token-Caches sind lokal und werden nicht zwischen Geräten kopiert. Melde Microsoft-Accounts auf jedem Gerät erneut an.
+
+Für die Quellcode-Version muss Node.js 22.13 oder neuer samt npm installiert sein. Danach im Projektordner:
 
 ```bat
 Start.bat
 ```
 
-Der Launcher prüft Node und Abhängigkeiten, baut das Produktionsfrontend, wartet auf `/api/health/ready` und öffnet anschließend das Dashboard. Start, Stop und Neustart erfolgen mit `Start.bat`, `Stop.bat` und `Restart.bat`. Wenn die Oberfläche weiß bleibt, prüfe die Startausgabe; ein fehlendes `dist/index.html` wird vor dem Start neu gebaut. `npm run dev` bleibt für Entwicklungsarbeit verfügbar.
+Der Launcher prüft Node-Version und Abhängigkeiten, baut bei der Quellcode-Version das Produktionsfrontend, wartet auf `/api/health/ready` und öffnet anschließend das Dashboard. Im vollständigen Windows-Release führt der Start keine npm- oder Download-Installation aus. Ist ein Release-ZIP unvollständig entpackt, zeigt `Start.bat` einen passenden Hinweis. `npm run dev` bleibt für Entwicklungsarbeit verfügbar.
 
 Für den normalen Betrieb werden Windows-Installer und portable Builds unter **GitHub Releases** erzeugt, sobald ein `v*`-Tag gepusht wird. Der Windows-Installer bringt eine geprüfte Node.js-Laufzeit mit. Die Installation erfolgt pro Windows-Benutzer und löscht bei einer Aktualisierung oder Deinstallation keine Accounts, Tokens oder Datenbank aus `%LOCALAPPDATA%`.
 

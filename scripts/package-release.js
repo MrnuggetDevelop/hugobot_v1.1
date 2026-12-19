@@ -31,7 +31,7 @@ function pruneDevDependencies(targetDirectory) {
 }
 
 async function copyAppFiles() {
-  const files = ['package.json', 'package-lock.json', 'README.md', '.env.example', 'index.html', 'Start.bat', 'Stop.bat', 'Restart.bat', 'Start.sh', 'Stop.sh', 'Restart.sh'];
+  const files = ['package.json', 'package-lock.json', 'README.md', '.env.example', 'index.html', 'Launcher.bat', 'Start.bat', 'Stop.bat', 'Restart.bat', 'Start.sh', 'Stop.sh', 'Restart.sh'];
   for (const file of files) if (fs.existsSync(path.join(root, file))) await fsp.copyFile(path.join(root, file), path.join(packageDir, file));
   for (const directory of ['src', 'dist', 'scripts', 'docs', 'installer', 'plugins']) {
     await fsp.cp(path.join(root, directory), path.join(packageDir, directory), { recursive: true, filter: (source) => !source.includes(`${path.sep}.git${path.sep}`) && !source.includes(`${path.sep}release${path.sep}`) });

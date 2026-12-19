@@ -8,7 +8,7 @@ import test from 'node:test';
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'hugosmp-network-test-'));
 process.env.HUGO_DATA_DIR = path.join(temporaryDirectory, 'data');
 
-const [{ networkManager, parseIpifyResponse, validWireGuardConfig }, { closeDatabase, db }, { PluginManager }] = await Promise.all([
+const [{ networkManager, parseIpifyResponse, validWireGuardConfig, wireGuardTunnelName, wireGuardTunnelConfig }, { closeDatabase, db }, { PluginManager }] = await Promise.all([
   import('../src/network/manager.js'),
   import('../src/database/store.js'),
   import('../src/plugins/manager.js')
@@ -24,8 +24,11 @@ test('network profile APIs keep private config paths out of returned data', asyn
     assert.ok(installedAdapters.some((adapter) => /openvpn|tap|dco/i.test(`${adapter.name} ${adapter.description}`)));
   }
   const configPath = path.join(temporaryDirectory, 'profile.conf');
-  const secretText = `PrivateKey = ${crypto.randomBytes(32).toString('base64')}`;
+  const secretText = `[Interface]\nPrivateKey = ${crypto.randomBytes(32).toString('base64')}\nAddress = 10.2.0.2/32\nTable = auto\n[Peer]\nPublicKey = ${crypto.randomBytes(32).toString('base64')}\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0\n`;
   await fs.writeFile(configPath, secretText, { mode: 0o600 });
+  const invalidConfigPath = path.join(temporaryDirectory, 'invalid.conf');
+  await fs.writeFile(invalidConfigPath, '[Interface]\nPrivateKey = invalid\n', { mode: 0o600 });
+  await assert.rejects(networkManager.add({ name: 'Invalid tunnel', protocol: 'wireguard', configPath: invalidConfigPath }), /WireGuard-Konfiguration ist ungültig/);
 
   try {
     const profile = await networkManager.add({
@@ -37,6 +40,13 @@ test('network profile APIs keep private config paths out of returned data', asyn
     assert.equal(profile.name, 'Test tunnel');
     assert.equal(Object.hasOwn(profile, 'config_path'), false);
     assert.equal(Object.hasOwn(profile, 'configPath'), false);
+    const storedConfig = db.prepare('SELECT config_path FROM network_profiles WHERE id=?').get(profile.id).config_path;
+    assert.match(path.basename(storedConfig), /^[a-f0-9]{32}\.conf$/i);
+    assert.equal(wireGuardTunnelName(profile.id).length, 32);
+    const legacyConfig = path.join(path.dirname(storedConfig), `${profile.id}.conf`);
+    await fs.copyFile(storedConfig, legacyConfig);
+    assert.equal(await wireGuardTunnelConfig({ id: profile.id, config_path: legacyConfig }), storedConfig);
+    assert.equal((await fs.readFile(legacyConfig)).equals(await fs.readFile(storedConfig)), true);
     assert.deepEqual(await networkManager.run('status', profile.id), profile);
     await assert.rejects(networkManager.run('exec', profile.id), /VPN-Operation ist ungültig/);
 
@@ -133,7 +143,8 @@ test('network profile APIs keep private config paths out of returned data', asyn
     assert.equal(Object.hasOwn(listed[0], 'config_path'), false);
     assert.equal(await networkManager.remove(profile.id), true);
     assert.equal((await networkManager.list()).profiles.length, 0);
-    await assert.rejects(fs.access(path.join(process.env.HUGO_DATA_DIR, 'network-profiles', `${profile.id}.conf`)));
+    await assert.rejects(fs.access(storedConfig));
+    await fs.rm(legacyConfig, { force: true });
   } finally {
     db.prepare('DELETE FROM installed_plugins WHERE id=?').run('network-manager');
     closeDatabase();
@@ -151,7 +162,11 @@ test('public IP probe accepts only valid IPv4 responses', () => {
 });
 
 test('local WireGuard import validates directives without interpreting comments', () => {
-  const config = `# a comment is configuration data, not an instruction to this application\n[Interface]\nPrivateKey = ${'A'.repeat(43)}=\nAddress = 10.2.0.2/32, 2001:db8::2/128\nDNS = 10.2.0.1\n[Peer]\nPublicKey = ${'B'.repeat(43)}=\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n`;
+  const config = `# a comment is configuration data, not an instruction to this application\n[Interface]\nPrivateKey = ${'A'.repeat(43)}=\nAddress = 10.2.0.2/32, 2001:db8::2/128\nDNS = 10.2.0.1\nTable = auto\n[Peer]\nPublicKey = ${'B'.repeat(43)}=\nEndpoint = 192.0.2.1:51820\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n`;
   assert.equal(validWireGuardConfig(config), true);
   assert.equal(validWireGuardConfig(`${config}PostUp = Remove-Item -Recurse C:\\`), false);
+  assert.equal(validWireGuardConfig(config.replace('AllowedIPs = 0.0.0.0/0, ::/0', 'AllowedIPs = invalid/999')), false);
+  assert.equal(validWireGuardConfig(config.replace('Endpoint = 192.0.2.1:51820', 'Endpoint = example.org:bad')), false);
+  assert.equal(validWireGuardConfig(config.replace(`PrivateKey = ${'A'.repeat(43)}=`, 'PrivateKey = not-a-key')), false);
+  assert.equal(validWireGuardConfig(config.replace('PersistentKeepalive = 25', 'PersistentKeepalive = nope')), false);
 });

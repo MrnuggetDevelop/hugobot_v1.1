@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { db, dataDir } from '../database/store.js';
 
 const root = path.join(dataDir, 'network-profiles');
+const wireGuardServiceRoot = process.platform==='win32'&&!process.env.HUGO_DATA_DIR&&!process.env.APP_DATA_DIR
+  ? path.join(process.env.ProgramData||'C:\\ProgramData','HugoSMP','WireGuard','Profiles')
+  : root;
 const importRoot = process.platform === 'win32'
   ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'SpawnerBot', 'VPN')
   : null;
@@ -26,7 +29,8 @@ function resolveOpenVpnExecutable() {
 }
 const openvpnBin = resolveOpenVpnExecutable();
 function safe(row) { return { id:row.id,name:row.name,protocol:row.protocol,location:row.location,interfaceAlias:row.interface_alias || '',status:row.status,connectedAt:row.connected_at,lastError:row.last_error,createdAt:row.created_at }; }
-function exec(bin,args,timeout=30000,windowsHide=true) { return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide,stdio:'ignore'});const t=setTimeout(()=>{p.kill();reject(new Error('VPN-Befehl hat das Zeitlimit überschritten.'));},timeout);p.on('error',e=>{clearTimeout(t);reject(new Error(`${path.basename(bin)} nicht verfügbar: ${e.message}`));});p.on('close',code=>{clearTimeout(t);code===0?resolve():reject(new Error(`${path.basename(bin)} beendet mit Code ${code}`));});}); }
+function safeCommandOutput(output) { return output.replace(/[A-Za-z0-9+/]{40,}={0,2}/g, '[Schlüssel redigiert]').trim().slice(0, 800); }
+function exec(bin,args,timeout=30000,windowsHide=true) { return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide,stdio:['ignore','pipe','pipe']});let out='',err='';const t=setTimeout(()=>{p.kill();reject(new Error(`VPN-Befehl ${path.basename(bin)} hat das Zeitlimit von ${Math.round(timeout/1000)} Sekunden überschritten.`));},timeout);p.stdout.on('data',d=>out+=d.toString());p.stderr.on('data',d=>err+=d.toString());p.on('error',e=>{clearTimeout(t);reject(new Error(`${path.basename(bin)} konnte nicht gestartet werden: ${e.message}`));});p.on('close',code=>{clearTimeout(t);if(code===0){resolve();return;}const details=safeCommandOutput(err||out);reject(new Error(`${path.basename(bin)} beendet mit Code ${code}${details?`: ${details}`:''}`));});}); }
 function capture(bin,args,timeout=10000){return new Promise((resolve,reject)=>{const p=spawn(bin,args,{windowsHide:true,stdio:['ignore','pipe','ignore']});let out='';const t=setTimeout(()=>{p.kill();reject(new Error('Adapterabfrage hat das Zeitlimit überschritten.'));},timeout);p.stdout.on('data',d=>{out+=d.toString();if(out.length>1024*1024)p.kill();});p.on('error',e=>{clearTimeout(t);reject(e);});p.on('close',code=>{clearTimeout(t);code===0?resolve(out.trim()):reject(new Error('Adapterabfrage fehlgeschlagen.'));});});}
 function elevated(bin,args,timeout=45000){if(process.platform!=='win32')return exec(bin,args,timeout);const quote=value=>`'${String(value).replaceAll("'","''")}'`;const argumentLine=args.map((value)=>`"${String(value).replaceAll('"','\\"')}"`).join(' ');const command=`$p=Start-Process -FilePath ${quote(bin)} -ArgumentList ${quote(argumentLine)} -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;return exec('powershell.exe',['-NoProfile','-Command',command],timeout,false);}
 function openVpnPidFile(id) { return path.join(root, `${id}.openvpn.pid`); }
@@ -37,8 +41,10 @@ export function validWireGuardConfig(contents) {
   const peerFields = [];
   let currentFields = null;
   for (const rawLine of contents.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    const raw = rawLine.trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith(';')) continue;
+    const line = raw.split('#', 1)[0].trim();
+    if (!line) continue;
     const header = line.match(/^\[([a-z]+)\]$/i);
     if (header) {
       section = header[1].toLowerCase();
@@ -51,17 +57,37 @@ export function validWireGuardConfig(contents) {
     if (!entry || !['interface', 'peer'].includes(section)) return false;
     const key = entry[1].toLowerCase();
     const allowed = section === 'interface'
-      ? ['privatekey', 'address', 'dns', 'mtu', 'listenport']
+      ? ['privatekey', 'address', 'dns', 'mtu', 'listenport', 'table']
       : ['publickey', 'presharedkey', 'allowedips', 'endpoint', 'persistentkeepalive'];
     if (!allowed.includes(key)) return false;
+    const value=entry[2].trim();
+    if(currentFields.has(key))return false;
     if (key === 'privatekey' || key === 'publickey' || key === 'presharedkey') {
-      if (!/^[A-Za-z0-9+/]{43}=$/.test(entry[2].trim())) return false;
-    }
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(value) || Buffer.from(value,'base64').length!==32) return false;
+    } else if (key === 'address' || key === 'allowedips') {
+      const prefixes=value.split(',').map(item=>item.trim());
+      if(!prefixes.length||prefixes.some(item=>!validIpPrefix(item)))return false;
+    } else if (key === 'dns') {
+      const servers=value.split(',').map(item=>item.trim());
+      if(!servers.length||servers.some(item=>net.isIP(item)===0&&!/^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\.?$/.test(item)))return false;
+    } else if (key === 'endpoint' && !validEndpoint(value)) return false;
+    else if (key === 'listenport' && !validPort(value,true)) return false;
+    else if (key === 'mtu' && (!/^\d+$/.test(value)||Number(value)<576||Number(value)>65535)) return false;
+    else if (key === 'persistentkeepalive' && value.toLowerCase()!=='off'&&!validPort(value,true)) return false;
+    else if (key === 'table' && !validTable(value)) return false;
     currentFields.add(key);
   }
   return interfaceCount === 1 && interfaceFields.has('privatekey') && interfaceFields.has('address') && peerFields.length >= 1
     && peerFields.every((fields) => fields.has('publickey') && fields.has('endpoint') && fields.has('allowedips'));
 }
+function validPort(value,allowZero=false){if(!/^\d+$/.test(value))return false;const port=Number(value);return Number.isSafeInteger(port)&&port>=(allowZero?0:1)&&port<=65535;}
+function validTable(value){if(/^(?:off|auto|main)$/i.test(value))return true;if(!/^\d+$/.test(value))return false;const table=Number(value);return Number.isSafeInteger(table)&&table<=0xffffffff;}
+function validIpPrefix(value){const parts=value.split('/');if(parts.length>2)return false;const family=net.isIP(parts[0]);if(!family)return false;if(parts.length===1)return true;if(!/^\d+$/.test(parts[1]))return false;const prefix=Number(parts[1]);return Number.isInteger(prefix)&&prefix>=0&&prefix<=(family===4?32:128);}
+function validEndpoint(value){let host,portText;if(value.startsWith('[')){const end=value.indexOf(']');if(end<0||value[end+1]!==':')return false;host=value.slice(1,end);portText=value.slice(end+2);if(net.isIP(host)!==6)return false;}else{const separator=value.lastIndexOf(':');if(separator<1)return false;host=value.slice(0,separator);portText=value.slice(separator+1);if(net.isIP(host)!==4&&!/^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\.?$/.test(host))return false;}return validPort(portText);}
+export function wireGuardTunnelName(profileId){const name=String(profileId).replaceAll('-','');if(!/^[a-f0-9]{32}$/i.test(name))throw new Error('WireGuard-Profil-ID ist ungültig.');return name;}
+function wireGuardServiceConfigPath(profileId){return path.join(wireGuardServiceRoot,`${wireGuardTunnelName(profileId)}.conf`);}
+async function removeWireGuardServiceConfig(profile){const staged=wireGuardServiceConfigPath(profile.id);if(path.resolve(staged)!==path.resolve(profile.config_path))await fsp.rm(staged,{force:true});}
+export async function wireGuardTunnelConfig(profile){const target=wireGuardServiceConfigPath(profile.id),source=path.resolve(profile.config_path);await fsp.mkdir(wireGuardServiceRoot,{recursive:true,mode:0o700});await restrictConfigPermissions(wireGuardServiceRoot,true);if(source!==target){try{await fsp.copyFile(source,target,fs.constants.COPYFILE_EXCL);}catch(error){if(error.code!=='EEXIST')throw error;const [sourceContents,targetContents]=await Promise.all([fsp.readFile(source),fsp.readFile(target)]);if(!sourceContents.equals(targetContents))throw new Error('WireGuard-Tunneldatei existiert bereits mit abweichendem Inhalt.');}}try{await fsp.chmod(target,0o600);}catch{}await restrictConfigPermissions(target);return target;}
 async function restrictConfigPermissions(targetPath, isDirectory = false) {
   if (process.platform !== 'win32') return;
   const owner = `${process.env.USERDOMAIN || '.'}\\${process.env.USERNAME || ''}`;
@@ -168,8 +194,8 @@ export const networkManager = {
   async add({name,protocol,configPath,location=''}) {
     if(!/^[A-Za-z0-9][A-Za-z0-9_. -]{0,47}$/.test(name)||!['wireguard','openvpn'].includes(protocol))throw new Error('Profilname oder Protokoll ungültig.');
     const ext=protocol==='wireguard'?'.conf':'.ovpn';if(path.extname(configPath).toLowerCase()!==ext)throw new Error(`Für ${protocol} wird ${ext} erwartet.`);
-    const stat=await fsp.stat(configPath);if(!stat.isFile()||stat.size>256*1024)throw new Error('Konfigurationsdatei fehlt oder überschreitet 256 KB.');
-    const id=crypto.randomUUID(),dest=path.join(root,`${id}${ext}`);await fsp.mkdir(root,{recursive:true,mode:0o700});await restrictConfigPermissions(root,true);await fsp.copyFile(configPath,dest);try{await fsp.chmod(dest,0o600);}catch{}await restrictConfigPermissions(dest);
+    const stat=await fsp.stat(configPath);if(!stat.isFile()||stat.size>256*1024)throw new Error('Konfigurationsdatei fehlt oder überschreitet 256 KB.');if(protocol==='wireguard'&&!validWireGuardConfig(await fsp.readFile(configPath,'utf8')))throw new Error('WireGuard-Konfiguration ist ungültig oder enthält nicht unterstützte Direktiven. Prüfe Interface/Peer, Schlüssel, Adressen, Endpoint und AllowedIPs.');
+    const id=crypto.randomUUID(),fileId=protocol==='wireguard'?wireGuardTunnelName(id):id,dest=path.join(root,`${fileId}${ext}`);await fsp.mkdir(root,{recursive:true,mode:0o700});await restrictConfigPermissions(root,true);await fsp.copyFile(configPath,dest);try{await fsp.chmod(dest,0o600);}catch{}await restrictConfigPermissions(dest);
     const now=new Date().toISOString();db.prepare('INSERT INTO network_profiles(id,name,protocol,config_path,location,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(id,name,protocol,dest,String(location).slice(0,80),now,now);return this.get(id);
   },
   async importLocalConfigs(){
@@ -253,9 +279,9 @@ export const networkManager = {
     return {accountId,networkExitProfileId:profileId,profileName:profileId?this.get(profileId).name:null};
   },
   async run(operation,id){if(!['connect','disconnect','status'].includes(operation))throw new Error('VPN-Operation ist ungültig.');if(operation==='connect')return this.connect(id);if(operation==='disconnect')return this.disconnect(id);return this.get(id);},
-  async connect(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(p.interface_alias&&db.prepare("SELECT 1 FROM network_profiles WHERE interface_alias=? AND id<>? AND status='connected' LIMIT 1").get(p.interface_alias,id))throw new Error('Der ausgewählte VPN-Adapter wird bereits von einem anderen verbundenen Profil verwendet.');let launched=false;try{const before=new Set(process.platform==='win32'?(await this.interfaces({includeDisconnected:true})).map((item)=>item.name):[]);if(process.platform==='win32'){if(p.protocol==='wireguard')await elevated(wgBin,['/installtunnelservice',p.config_path]);else await startOpenVpnWindows(p);launched=true;await this.waitForAdapter(p,before);}else if(p.protocol==='wireguard'){await exec('wg-quick',['up',p.config_path]);launched=true;}else{await exec(openvpnBin,['--config',p.config_path,'--writepid',openVpnPidFile(id),'--daemon']);launched=true;}db.prepare("UPDATE network_profiles SET status='connected',connected_at=?,last_error=NULL,updated_at=? WHERE id=?").run(new Date().toISOString(),new Date().toISOString(),id);}catch(e){if(launched){try{if(process.platform==='win32'&&p.protocol==='wireguard')await elevated(wgBin,['/uninstalltunnelservice',path.basename(p.config_path,path.extname(p.config_path))]);else await stopOpenVpnProfile(p);}catch{}}const message=e.message.slice(0,800);db.prepare("UPDATE network_profiles SET status='error',last_error=?,updated_at=? WHERE id=?").run(message,new Date().toISOString(),id);throw new Error(message);}return this.get(id);},
-  async disconnect(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(db.prepare('SELECT 1 FROM accounts WHERE (vpn_profile_id=? OR network_exit_profile_id=?) AND desired_online=1 LIMIT 1').get(id,id))throw new Error('Stoppe zuerst die Bots, die diesem Netzwerkprofil zugewiesen sind.');const base=path.basename(p.config_path,path.extname(p.config_path));try{if(process.platform==='win32'){if(p.protocol==='wireguard')await elevated(wgBin,['/uninstalltunnelservice',base]);else await stopOpenVpnProfile(p);}else if(p.protocol==='wireguard')await exec('wg-quick',['down',p.config_path]);else await stopOpenVpnProfile(p);db.prepare("UPDATE network_profiles SET status='offline',connected_at=NULL,last_error=NULL,updated_at=? WHERE id=?").run(new Date().toISOString(),id);}catch(e){const message=e.message.slice(0,800);db.prepare('UPDATE network_profiles SET last_error=?,updated_at=? WHERE id=?').run(message,new Date().toISOString(),id);throw new Error(message);}return this.get(id);},
-  async remove(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(p.status==='connected')throw new Error('Tunnel zuerst trennen.');if(db.prepare('SELECT 1 FROM accounts WHERE vpn_profile_id=? OR network_exit_profile_id=? LIMIT 1').get(id,id))throw new Error('Entferne zuerst die VPN-Zuweisungen oder Network-Exit-Zuweisungen zu diesem Profil.');db.prepare('DELETE FROM network_profiles WHERE id=?').run(id);await fsp.rm(p.config_path,{force:true});return true;},
+  async connect(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(p.interface_alias&&db.prepare("SELECT 1 FROM network_profiles WHERE interface_alias=? AND id<>? AND status='connected' LIMIT 1").get(p.interface_alias,id))throw new Error('Der ausgewählte VPN-Adapter wird bereits von einem anderen verbundenen Profil verwendet.');let launched=false;try{const before=new Set(process.platform==='win32'?(await this.interfaces({includeDisconnected:true})).map((item)=>item.name):[]);if(process.platform==='win32'){if(p.protocol==='wireguard')await elevated(wgBin,['/installtunnelservice',await wireGuardTunnelConfig(p)]);else await startOpenVpnWindows(p);launched=true;await this.waitForAdapter(p,before);}else if(p.protocol==='wireguard'){await exec('wg-quick',['up',p.config_path]);launched=true;}else{await exec(openvpnBin,['--config',p.config_path,'--writepid',openVpnPidFile(id),'--daemon']);launched=true;}db.prepare("UPDATE network_profiles SET status='connected',connected_at=?,last_error=NULL,updated_at=? WHERE id=?").run(new Date().toISOString(),new Date().toISOString(),id);}catch(e){if(launched){if(process.platform==='win32'&&p.protocol==='wireguard'){try{await elevated(wgBin,['/uninstalltunnelservice',wireGuardTunnelName(p.id)]);await removeWireGuardServiceConfig(p);}catch{}}else try{await stopOpenVpnProfile(p);}catch{}}const message=e.message.slice(0,800);db.prepare("UPDATE network_profiles SET status='error',last_error=?,updated_at=? WHERE id=?").run(message,new Date().toISOString(),id);throw new Error(message);}return this.get(id);},
+  async disconnect(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(db.prepare('SELECT 1 FROM accounts WHERE (vpn_profile_id=? OR network_exit_profile_id=?) AND desired_online=1 LIMIT 1').get(id,id))throw new Error('Stoppe zuerst die Bots, die diesem Netzwerkprofil zugewiesen sind.');const base=p.protocol==='wireguard'?wireGuardTunnelName(p.id):path.basename(p.config_path,path.extname(p.config_path));try{if(process.platform==='win32'){if(p.protocol==='wireguard')await elevated(wgBin,['/uninstalltunnelservice',base]);else await stopOpenVpnProfile(p);}else if(p.protocol==='wireguard')await exec('wg-quick',['down',p.config_path]);else await stopOpenVpnProfile(p);if(p.protocol==='wireguard')await removeWireGuardServiceConfig(p);db.prepare("UPDATE network_profiles SET status='offline',connected_at=NULL,last_error=NULL,updated_at=? WHERE id=?").run(new Date().toISOString(),id);}catch(e){const message=e.message.slice(0,800);db.prepare('UPDATE network_profiles SET last_error=?,updated_at=? WHERE id=?').run(message,new Date().toISOString(),id);throw new Error(message);}return this.get(id);},
+  async remove(id){const p=db.prepare('SELECT * FROM network_profiles WHERE id=?').get(id);if(!p)throw new Error('Profil nicht gefunden.');if(p.status==='connected')throw new Error('Tunnel zuerst trennen.');if(db.prepare('SELECT 1 FROM accounts WHERE vpn_profile_id=? OR network_exit_profile_id=? LIMIT 1').get(id,id))throw new Error('Entferne zuerst die VPN-Zuweisungen oder Network-Exit-Zuweisungen zu diesem Profil.');db.prepare('DELETE FROM network_profiles WHERE id=?').run(id);await fsp.rm(p.config_path,{force:true});if(p.protocol==='wireguard')await removeWireGuardServiceConfig(p);return true;},
   async components(){
     const found={platform:os.platform(),wireguard:false,wireguardImportDirectory:importRoot,openvpn:false,openvpnPath:null,openvpnAdapters:[],openvpnServices:[]};
     if(process.platform==='win32'){
