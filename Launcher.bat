@@ -4,6 +4,7 @@ set "APP_ROOT=%~dp0"
 pushd "%APP_ROOT%"
 if errorlevel 1 (
   echo Projektordner konnte nicht geoeffnet werden.
+  pause
   exit /b 1
 )
 
@@ -16,6 +17,7 @@ if not exist "%APP_NODE%" (
   if errorlevel 1 (
     echo Node.js wurde nicht gefunden. Verwende auf anderen PCs das vollstaendig entpackte Windows-ZIP oder installiere Node.js 22.13 oder neuer.
     popd
+    pause
     exit /b 1
   )
 )
@@ -24,6 +26,7 @@ if not exist "%APP_NODE%" (
 if errorlevel 1 (
   echo Node.js 22.13 oder neuer wird benoetigt. Installiere eine aktuelle Version oder verwende das Windows-Release-Paket.
   popd
+  pause
   exit /b 1
 )
 
@@ -31,6 +34,7 @@ set "COMMAND=%~1"
 if not "%COMMAND%"=="start" if not "%COMMAND%"=="stop" if not "%COMMAND%"=="restart" (
   echo Verwendung: Start.bat, Stop.bat oder Restart.bat
   popd
+  pause
   exit /b 2
 )
 
@@ -44,24 +48,28 @@ if not "%COMMAND%"=="stop" (
     if errorlevel 1 (
       echo npm wurde nicht gefunden. Installiere Node.js inklusive npm oder verwende das Windows-Release-Paket.
       popd
+      pause
       exit /b 1
     )
     if not exist "node_modules\express\package.json" call npm.cmd ci --no-audit --no-fund
     if errorlevel 1 (
       echo Abhaengigkeiten konnten nicht installiert werden. Pruefe Internetverbindung und Schreibrechte.
       popd
+      pause
       exit /b 1
     )
     if not exist "node_modules\better-sqlite3\package.json" call npm.cmd ci --no-audit --no-fund
     if errorlevel 1 (
       echo Abhaengigkeiten konnten nicht repariert werden. Pruefe Internetverbindung und Schreibrechte.
       popd
+      pause
       exit /b 1
     )
     if not exist "dist\index.html" call npm.cmd run build
     if errorlevel 1 (
       echo Dashboard-Build fehlgeschlagen. Pruefe die Node.js-Installation und Abhaengigkeiten.
       popd
+      pause
       exit /b 1
     )
   )
@@ -80,4 +88,5 @@ exit /b %RESULT%
 :incomplete_release
 echo Das Windows-Release ist unvollstaendig. Entpacke das gesamte ZIP erneut in einen beschreibbaren Ordner; einzelne Dateien reichen nicht.
 popd
+pause
 exit /b 1

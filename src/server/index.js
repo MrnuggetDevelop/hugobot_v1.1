@@ -190,6 +190,10 @@ function startSession(response, user, request, device = null, firstOwnerEnrollme
       VALUES(?,?,?,?,?,?,?,?)`).run(id, user.id, secretHash, String(request.body?.deviceLabel || 'Browsergerät').slice(0, 80), firstLocalLegacyDevice ? 1 : 0, firstLocalLegacyDevice ? user.id : null, timestamp, timestamp);
     record = db.prepare('SELECT * FROM devices WHERE id=?').get(id);
   }
+  if (!record.approved && user.role === 'owner' && requestIsLocal(request)) {
+    db.prepare('UPDATE devices SET approved=1,approved_by=? WHERE id=?').run(user.id, record.id);
+    record = db.prepare('SELECT * FROM devices WHERE id=?').get(record.id);
+  }
   setCookies(response, presented);
   if (!record.approved) return { authenticated: false, deviceId: record.id, devicePending: { id: record.id, label: record.label } };
   const token = randomToken();
