@@ -1,0 +1,17 @@
+node_modules/
+dist/
+release/
+.env
+.env.*
+!.env.example
+data/
+*.log
+*.pid
+npm-debug.log*
+# VPN configuration files contain private tunnel keys and must stay local.
+*.conf
+*.ovpn
+*.key
+*.pem
+*.p12
+*.pfx

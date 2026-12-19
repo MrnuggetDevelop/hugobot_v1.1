@@ -1,0 +1,55 @@
+{
+  "name": "hugosmp-afk-manager",
+  "version": "1.2.3",
+  "description": "Lokales Multi-Account-Dashboard für headless Mineflayer-Bots",
+  "private": true,
+  "type": "module",
+  "main": "src/server/index.js",
+  "scripts": {
+    "dev": "concurrently -k -n API,UI \"node --watch src/server/index.js\" \"vite\"",
+    "start": "node src/server/index.js",
+    "build": "vite build",
+    "test": "node --test",
+    "check": "node --check src/server/index.js && node --check src/database/store.js && node --check src/auth/identity.js && node --check src/auth/secure-cache.js && node --check src/auth/minecraft-auth.js && node --check src/bot/manager.js && node --check src/bot/worker.js && node --check src/plugins/manager.js && node --check src/plugins/worker.js && node --check src/network/manager.js && node --check scripts/launcher.js && node --check scripts/package-release.js && node --check scripts/sign-plugin-release.js",
+    "package:release": "node scripts/package-release.js",
+    "plugin:sign": "node scripts/sign-plugin-release.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@primno/dpapi": "^2.0.1",
+    "better-sqlite3": "^13.2.0",
+    "concurrently": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "lucide-react": "^1.94.0",
+    "minecraft-protocol": "^1.68.0",
+    "mineflayer": "^4.39.1",
+    "prismarine-auth": "^3.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "semver": "^7.8.6",
+    "ws": "^8.23.4",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.4",
+    "yazl": "^3.3.1"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": true,
+    "@primno/dpapi@2.0.1": true
+  }
+}

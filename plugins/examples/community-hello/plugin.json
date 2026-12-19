@@ -1,0 +1,11 @@
+{
+  "id": "community-hello",
+  "name": "Community Hello",
+  "description": "A small working example that sends a dashboard notification when enabled.",
+  "category": "COMMUNITY",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.mjs",
+  "capabilities": ["notifications.send"],
+  "dependencies": {}
+}
