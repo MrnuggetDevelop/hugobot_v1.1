@@ -96,8 +96,9 @@ async function waitReady(timeoutMs = 30000) {
 
 function openDashboard() {
   if (process.platform === 'win32') {
-    const executable = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe');
-    const browser = spawn(executable, ['url.dll,FileProtocolHandler', dashboardUrl], { detached: true, stdio: 'ignore', windowsHide: true });
+    // Let Windows resolve the HTTP URL through the user's default browser.
+    // `start` needs an explicit empty window title before the URL argument.
+    const browser = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', '""', dashboardUrl], { detached: true, stdio: 'ignore', windowsHide: true });
     browser.on('error', () => {});
     browser.unref();
   } else if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
