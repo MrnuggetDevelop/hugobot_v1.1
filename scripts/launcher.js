@@ -43,11 +43,14 @@ function ensureRuntimeAndBuild() {
     console.log('Abhängigkeiten fehlen. npm ci wird ausgeführt …');
     runNpm(fs.existsSync(path.join(root, 'dist', 'index.html')) ? ['ci', '--omit=dev'] : ['ci'], 'Installation der Abhängigkeiten');
   }
-  if (fs.existsSync(path.join(root, 'node_modules', 'vite'))) {
-    console.log('Produktionsdashboard wird geprüft und gebaut …');
+  if (!fs.existsSync(path.join(root, 'dist', 'index.html'))) {
+    if (!fs.existsSync(path.join(root, 'node_modules', 'vite'))) {
+      throw new Error('Produktionsfrontend fehlt und Vite ist nicht installiert. Installiere die vollständigen Abhängigkeiten und erstelle den Build.');
+    }
+    console.log('Produktionsdashboard fehlt. Erstelle es einmalig …');
     runNpm(['run', 'build'], 'Frontend-Build');
   } else {
-    console.log('Verwende das mit dem Installer gelieferte Produktionsdashboard …');
+    console.log('Verwende das vorhandene Produktionsdashboard …');
   }
   if (!fs.existsSync(path.join(root, 'dist', 'index.html'))) throw new Error('Produktionsfrontend fehlt. Führe npm ci und npm run build aus.');
   if (node !== process.execPath) console.log(`Verwende mitgelieferte Node.js-Laufzeit ${process.versions.node}.`);
@@ -80,7 +83,7 @@ function localRequest(method, requestPath, key = '') {
   });
 }
 
-async function waitReady(timeoutMs = 30000) {
+async function waitReady(timeoutMs = 120000) {
   const until = Date.now() + timeoutMs;
   let lastError = null;
   while (Date.now() < until) {
@@ -110,9 +113,12 @@ function openDashboard() {
 
 async function start() {
   ensureDataDirectories();
-  try {
-    const healthy = await localRequest('GET', '/api/health/ready');
-    if (healthy.status === 200 && JSON.parse(healthy.body).ready) {
+  let existing = null;
+  try { existing = await localRequest('GET', '/api/health/ready'); } catch {}
+  if (existing) {
+    let health = null;
+    try { health = JSON.parse(existing.body); } catch {}
+    if (existing.status === 200 && health?.ready) {
       console.log(`HugoSMP Bot Launcher läuft bereits: ${dashboardUrl}`);
       try {
         const status = await localRequest('GET', '/api/auth/status');
@@ -124,7 +130,13 @@ async function start() {
       openDashboard();
       return;
     }
-  } catch {}
+    if (existing.status === 503 && health?.service === 'HugoSMP Bot Launcher') {
+      console.log('HugoSMP Bot Launcher wird bereits gestartet. Warte auf die vollständige Bereitschaft …');
+      await waitReady();
+      openDashboard();
+      return;
+    }
+  }
   ensureRuntimeAndBuild();
   const key = crypto.randomBytes(32).toString('base64url');
   fs.writeFileSync(controlKeyFile, key, { encoding: 'utf8', mode: 0o600 });
