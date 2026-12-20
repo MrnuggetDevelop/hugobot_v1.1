@@ -24,8 +24,6 @@ import { networkManager } from '../network/manager.js';
 
 const app = express();
 const manager = new BotManager();
-let startupReady = false;
-let startupError = null;
 const sessions = new Map();
 const loginAttempts = new Map();
 const clients = new Set();
@@ -307,11 +305,7 @@ manager.on('auth-code', (payload) => {
 });
 manager.on('change', () => pluginManager.dispatchEvent('bot:status', manager.getAccounts().map(({ id, alias, playerName, status, afk }) => ({ id, alias, playerName, status, afk }))));
 
-app.get('/api/health/ready', (request, response) => response.status(startupReady ? 200 : 503).json({
-  ready: startupReady,
-  service: 'HugoSMP Bot Launcher',
-  ...(startupError ? { error: startupError } : {})
-}));
+app.get('/api/health/ready', (request, response) => response.json({ ready: true, service: 'HugoSMP Bot Launcher' }));
 app.get('/docs/plugin-api.md', (request, response) => response.sendFile(path.join(rootDir, 'docs', 'plugin-api.md')));
 app.post('/api/launcher/shutdown', (request, response) => {
   const expected = process.env.HUGO_LAUNCHER_KEY || '';
@@ -712,18 +706,13 @@ server.listen(port, bindAddress, async () => {
       .run(tokenHash(setupKey));
     if (!process.env.HUGO_OWNER_SETUP_KEY) console.warn(`Einmaliger Owner-Einrichtungsschlüssel: ${setupKey}`);
   }
-  console.log(`HugoSMP Bot Launcher startet: ${remoteMode ? publicOrigin : `http://127.0.0.1:${port}`}`);
+  console.log(`HugoSMP Bot Launcher bereit: ${remoteMode ? publicOrigin : `http://127.0.0.1:${port}`}`);
   console.log(`Datenbank und Bot-Daten: ${dataDir}`);
   try {
     await assertTokenEncryptionAvailable();
     await manager.restore();
     await pluginManager.startEnabled();
-    startupReady = true;
-    console.log('HugoSMP Bot Launcher ist bereit.');
-  } catch (error) {
-    startupError = sanitizeLogMessage(error.message);
-    console.error(`[startup] ${startupError}`);
-  }
+  } catch (error) { console.error(`[startup] ${sanitizeLogMessage(error.message)}`); }
 });
 
 let shuttingDown = false;

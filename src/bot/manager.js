@@ -42,11 +42,11 @@ export class BotManager extends EventEmitter {
     for (const { id } of accounts) {
       try { await this.start(id, { restoring: true }); }
       catch (error) {
+        db.prepare('UPDATE accounts SET desired_online = 0 WHERE id = ?').run(id);
         const message = sanitizeLogMessage(error.message);
         this.runtime.set(id, { status: 'error', connectedAt: null, afkStartedAt: null, error: message });
-        this.writeLog(id, 'warn', `Automatischer Start wartet auf die Netzwerkverbindung. ${message}`);
+        this.writeLog(id, 'error', message);
         this.emit('change');
-        this.scheduleRetry(id);
       }
     }
   }
