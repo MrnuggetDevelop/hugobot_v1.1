@@ -62,17 +62,16 @@ export class BotManager extends EventEmitter {
       const activeAliases = new Set((await networkManager.interfaces()).map((adapter) => adapter.name));
       for (const account of assigned) {
         if (account.status === 'connected' && account.interfaceAlias && activeAliases.has(account.interfaceAlias)) continue;
-        const message = 'VPN-Verbindung oder zugewiesener Netzwerkadapter ist ausgefallen. Bot wurde aus Sicherheitsgründen gestoppt.';
-        db.prepare('UPDATE accounts SET desired_online=0 WHERE id=?').run(account.id);
-        this.clearRetry(account.id);
+        const message = 'VPN-Verbindung oder zugewiesener Netzwerkadapter ist ausgefallen. Bot wartet auf die VPN-Wiederverbindung.';
         const entry = this.children.get(account.id);
         if (entry) {
           entry.expectedStop = true;
           await this.terminate(entry, 'vpn-route-lost');
+          this.runtime.set(account.id, { status: 'error', connectedAt: null, afkStartedAt: null, error: message });
+          this.writeLog(account.id, 'warn', message);
+          this.emit('change');
         }
-        this.runtime.set(account.id, { status: 'error', connectedAt: null, afkStartedAt: null, error: message });
-        this.writeLog(account.id, 'error', message);
-        this.emit('change');
+        this.scheduleRetry(account.id);
       }
     } finally {
       this.routeCheckRunning = false;
@@ -312,7 +311,17 @@ export class BotManager extends EventEmitter {
     const timer = setTimeout(() => {
       this.retryTimers.delete(id);
       const wanted = Boolean(db.prepare('SELECT desired_online FROM accounts WHERE id = ?').get(id)?.desired_online);
-      if (wanted && !this.children.has(id)) this.start(id, { restoring: true }).catch(() => {});
+      if (wanted && !this.children.has(id)) {
+        this.start(id, { restoring: true }).catch((error) => {
+          const stillWanted = Boolean(db.prepare('SELECT desired_online FROM accounts WHERE id = ?').get(id)?.desired_online);
+          if (!stillWanted) return;
+          const message = sanitizeLogMessage(error.message || 'Netzwerkverbindung noch nicht verfügbar.');
+          this.runtime.set(id, { status: 'error', connectedAt: null, afkStartedAt: null, error: message });
+          this.writeLog(id, 'warn', `Wiederverbindung wartet auf das Netzwerkprofil. ${message}`);
+          this.emit('change');
+          this.scheduleRetry(id);
+        });
+      }
     }, delay);
     timer.unref?.();
     this.retryTimers.set(id, timer);

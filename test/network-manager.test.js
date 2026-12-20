@@ -133,8 +133,10 @@ test('network profile APIs keep private config paths out of returned data', asyn
     botManager.children.set(routedAccountId, childEntry);
     botManager.terminate = async () => { childEntry.child.exitCode = 0; botManager.children.delete(routedAccountId); };
     await botManager.enforceAssignedRoutes();
-    assert.equal(db.prepare('SELECT desired_online FROM accounts WHERE id=?').get(routedAccountId).desired_online, 0);
-    assert.match(botManager.getAccount(routedAccountId).error, /aus Sicherheitsgründen gestoppt/);
+    assert.equal(db.prepare('SELECT desired_online FROM accounts WHERE id=?').get(routedAccountId).desired_online, 1);
+    assert.match(botManager.getAccount(routedAccountId).error, /wartet auf die VPN-Wiederverbindung/);
+    assert.equal(botManager.retryTimers.has(routedAccountId), true);
+    botManager.clearRetry(routedAccountId);
     db.prepare('DELETE FROM accounts WHERE id=?').run(routedAccountId);
     db.prepare("UPDATE network_profiles SET status='offline',interface_alias=NULL WHERE id=?").run(profile.id);
 
