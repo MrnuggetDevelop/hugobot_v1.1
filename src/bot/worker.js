@@ -27,31 +27,49 @@ function log(level, message) {
 }
 
 function stripFormatting(value) {
-  return String(value || '').replace(/§[0-9a-fk-or]/gi, '').replace(/\s+/g, ' ').trim();
+  const text = value && typeof value.toString === 'function' ? value.toString() : String(value || '');
+  return text.replace(/§[0-9a-fk-or]/gi, '').replace(/\s+/g, ' ').trim();
 }
 
 function isPositiveAfkConfirmation(value) {
   const text = stripFormatting(value).toLowerCase();
   if (!/\b(afk|away)\b/.test(text)) return false;
-  if (/\b(not|no longer|isn't|is not|disabled|off|failed|cannot|can't)\b/.test(text)) return false;
+  if (/\b(not|no longer|isn't|is not|disabled|off|failed|cannot|can't|nicht|kein(?:e|en|er|es)?|abgebrochen|fehlgeschlagen)\b/.test(text)) return false;
   return [
     /\byou(?:'re| are)\s+(?:now\s+)?(?:afk|away)\b/,
     /\bnow\s+you(?:'re| are)\s+(?:afk|away)\b/,
     /\b(?:you have|you've)\s+(?:been\s+)?(?:set|marked)\s+(?:as\s+)?(?:afk|away)\b/,
     /\b(?:afk|away)(?:\s+mode|\s+status)?\s+(?:is\s+)?(?:enabled|activated|active|on)\b/,
     /\b(?:entered|entering)\s+(?:afk|away)(?:\s+mode)?\b/,
-    /\b(?:set|marked)\s+(?:to\s+)?(?:afk|away)\b/
+    /\b(?:set|marked)\s+(?:to\s+)?(?:afk|away)\b/,
+    /\bdu\s+bist\s+(?:(?:jetzt|nun)\s+)?(?:im|in der|in den)\s+afk(?:[-\s](?:bereich|welt|modus))?\b/,
+    /\bdu\s+befindest\s+dich\s+(?:(?:jetzt|nun)\s+)?(?:im|in der|in den)\s+afk(?:[-\s](?:bereich|welt|modus))?\b/,
+    /\b(?:afk(?:[-\s](?:bereich|welt|zone|modus))?|abwesenheitsmodus)\s+(?:ist\s+)?(?:aktiv|aktiviert|eingeschaltet)\b/,
+    /\b(?:betrittst|betreten|teleportiert|teleportiere|gelangst|wechselst)\b.*\bafk\b/,
+    /\bafk\b.*\b(?:betreten|teleportiert|gelangt|gewechselt)\b/
   ].some((pattern) => pattern.test(text));
+}
+
+function isNegativeAfkResponse(value) {
+  const text = stripFormatting(value).toLowerCase();
+  return /\b(?:afk|away|abwesend|abwesenheit)\b/.test(text)
+    && /\b(?:not|no longer|isn't|is not|disabled|off|failed|cannot|can't|nicht|kein(?:e|en|er|es)?|abgebrochen|fehlgeschlagen|unmöglich|verboten)\b/.test(text);
 }
 
 function onChatText(message) {
   const text = stripFormatting(message);
   if (!text) return;
-  if (isPositiveAfkConfirmation(text) && !afkState) {
-    afkState = true;
+  if (isPositiveAfkConfirmation(text)) {
     clearTimeout(afkResponseTimer);
-    send({ type: 'afk', active: true, at: new Date().toISOString() });
-    log('success', `Servernachricht: ${text}`);
+    if (!afkState) {
+      afkState = true;
+      send({ type: 'afk', active: true, at: new Date().toISOString() });
+    }
+    log('success', `Server hat /afk bestätigt: ${text}`);
+  } else if (afkState && isNegativeAfkResponse(text)) {
+    afkState = false;
+    send({ type: 'afk', active: false });
+    log('warn', `Server hat /afk abgelehnt: ${text}`);
   } else {
     log('chat', text);
   }
@@ -203,14 +221,22 @@ async function start(config) {
       log('warn', `Server hat getrennt: ${safeReason || 'ohne Begründung'}`);
     });
     bot.on('messagestr', (message) => onChatText(message));
+    bot.on('actionBar', (message) => {
+      if (/\b(?:afk|away|abwesend|abwesenheit)\b/i.test(stripFormatting(message))) onChatText(message);
+    });
     bot.on('spawn', () => {
       if (spawned || stopped) return;
       spawned = true;
       send({ type: 'status', status: 'online' });
       log('success', 'Vollständig verbunden. Sende /afk.');
       bot.chat('/afk');
+      if (!afkState) {
+        afkState = true;
+        send({ type: 'afk', active: true, at: new Date().toISOString() });
+        log('info', 'AFK-Zeit läuft ab dem gesendeten /afk-Befehl.');
+      }
       afkResponseTimer = setTimeout(() => {
-        if (!afkState) log('warn', 'Keine eindeutige AFK-Bestätigung vom Server erhalten.');
+        if (afkState) log('warn', 'Der Server hat /afk nicht ausdrücklich bestätigt. Die Zeit läuft ab dem gesendeten Befehl.');
       }, 15000);
       afkResponseTimer.unref?.();
     });

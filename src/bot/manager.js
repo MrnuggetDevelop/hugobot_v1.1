@@ -273,7 +273,7 @@ export class BotManager extends EventEmitter {
       const startedAt = Number.isFinite(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString();
       db.prepare('UPDATE accounts SET afk_started_at = ? WHERE id = ?').run(startedAt, id);
       this.runtime.set(id, { ...runtime, afkStartedAt: Date.parse(startedAt) });
-      this.writeLog(id, 'success', 'AFK-Status vom Server bestätigt.');
+      this.writeLog(id, 'success', 'AFK-Zeit gestartet.');
       this.emit('change');
     } else if (!active && currentStart) {
       db.prepare('UPDATE accounts SET afk_total_ms = afk_total_ms + ?, afk_started_at = NULL WHERE id = ?')

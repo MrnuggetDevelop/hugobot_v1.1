@@ -150,7 +150,7 @@ function AccountCard({ account, onStart, onStop, onReconnect, onLogs, onDelete, 
         {account.permissions?.canDelete && <div className="account-menu-wrap"><button className="icon-button menu-button" title="Konto löschen" onClick={() => onDelete(account)}><MoreHorizontal size={19} /></button></div>}
       </div>
       <div className="account-state-row"><StatusBadge account={account} />
-        <span className={`afk-state ${account.afk ? 'afk-on' : ''}`}><span className="afk-dot" />{account.afk ? 'AFK bestätigt' : online ? 'AFK ausstehend' : 'AFK nicht aktiv'}</span>
+        <span className={`afk-state ${account.afk ? 'afk-on' : ''}`}><span className="afk-dot" />{account.afk ? 'AFK-Zeit läuft' : online ? 'AFK ausstehend' : 'AFK nicht aktiv'}</span>
       </div>
       {account.error && <div className="account-error"><CircleHelp size={14} />{account.error}</div>}
       {isOwner && <label className="network-assignment">Network exit<select value={account.networkExitProfileId || ''} disabled={busy || online || pending} onChange={(event) => onSetNetworkExit(account, event.target.value || null)}>
